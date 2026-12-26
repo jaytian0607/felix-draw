@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Felix 的小画室</title>
+<meta name="claude:search" content="A bilingual Chinese and English drawing app for a young child on a tablet. The child paints with pencil, crayon, marker, paintbrush, watercolor, chalk, spray, rainbow and star brushes, pulls out circles, ringed planets and stars, fills shapes with color, erases, and colors in line art of the solar system, animals, flowers, vehicles and number blocks. Pictures save to a gallery and export as images. White paper on a sunny yellow table with real art tools at the side.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="小画室">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffc845">
+<link rel="apple-touch-icon" href="img/icon.png"><link rel="icon" href="img/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--desk:#ffc845;--desk2:#eaa91b;--tray:#fff8e6;--ink:#2b2350;--acc:#6a4cff;--c:#e5322d;--f:"Baloo 2","ZCOOL KuaiLe","PingFang SC","Hiragino Sans GB",system-ui,sans-serif}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:light}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;touch-action:manipulation}
+body{position:fixed;inset:0;background:var(--desk);color:var(--ink);font:17px/1.25 var(--f);font-weight:800;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:4px solid var(--acc);outline-offset:2px}
+small{display:block;font-size:.66em;opacity:.75;font-weight:600}
+/* ---------- table: tools left, paper in the middle, buttons right, paints below ---------- */
+#app{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) auto/108px minmax(0,1fr) 84px;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#tools{grid-area:1/1;display:flex;flex-direction:column;padding:8px 0;margin:12px 0;overflow:hidden;background:var(--tray);border-radius:0 26px 26px 0;box-shadow:0 5px 0 var(--desk2)}
+#stage{grid-area:1/2;position:relative;margin:12px 10px}
+#acts{grid-area:1/3;display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:10px 10px 8px 0}
+#paints{grid-area:2/1/3/4;display:flex;align-items:center;justify-content:center;gap:18px;background:var(--tray);padding:10px 16px max(10px,env(safe-area-inset-bottom));border-radius:26px 26px 0 0;box-shadow:0 -4px 0 var(--desk2)}
+.tool{position:relative;flex:1 1 0;min-height:44px;max-height:76px;width:100%}
+.tool i{position:absolute;left:0;top:50%;width:120px;height:46px;margin-top:-23px;transform:translateX(-40px);transition:transform .18s cubic-bezier(.3,1.6,.6,1);filter:drop-shadow(0 3px 0 rgba(120,70,0,.28))}
+.tool i svg{display:block;width:100%;height:100%}
+.tool.on{background:#ffd766;border-radius:0 18px 18px 0}
+.tool.on i{transform:translateX(-16px)}
+.tool.up i{width:56px;height:56px;margin-top:-28px;transform:translateX(4px)}.tool.up.on i{transform:translateX(24px) scale(1.12)}
+#sheetWrap .pg{display:block;width:100%;height:auto}
+#paper{position:absolute;border-radius:6px;box-shadow:0 10px 0 rgba(150,95,0,.28),0 0 0 1px rgba(43,35,80,.08);overflow:hidden;touch-action:none;cursor:crosshair}
+#paper canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#mix{position:absolute;inset:0;isolation:isolate}
+#hint{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:999px;padding:8px 20px;font-size:18px;text-align:center;pointer-events:none;white-space:nowrap;transition:opacity .4s;z-index:3}
+#hint.off{opacity:0}#hint small{opacity:.8}
+.act{flex:1 1 0;max-height:78px;min-height:46px;border-radius:20px;background:var(--tray);box-shadow:0 4px 0 var(--desk2);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px;line-height:1.05}
+.act svg{width:32px;height:32px}
+.act:active{transform:translateY(3px);box-shadow:0 1px 0 var(--desk2)}
+.act[disabled]{opacity:.45}
+.act.on{background:var(--acc);color:#fff}
+.act.save{background:var(--acc);color:#fff;box-shadow:0 4px 0 #452fb8}
+#sizes{display:flex;align-items:center;gap:4px}
+#sizes button{width:50px;height:56px;border-radius:16px;display:grid;place-items:center}
+#sizes button b{display:block;border-radius:50%;background:var(--c);box-shadow:0 0 0 1.5px rgba(43,35,80,.25)}
+#sizes button.on{background:#ffe08c;box-shadow:inset 0 0 0 3px var(--ink)}
+#cols{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:7px 8px;width:min(620px,100%)}
+#cols button{aspect-ratio:1;border-radius:50%;background:var(--k);box-shadow:inset 0 -4px 0 rgba(0,0,0,.14),0 0 0 1.5px rgba(43,35,80,.22);transition:transform .15s}
+#cols button.on{transform:scale(1.12);box-shadow:0 0 0 3px #fff,0 0 0 6.5px var(--ink);z-index:1}
+#more{width:62px;height:62px;border-radius:50%;flex:none;background:conic-gradient(#ff3b3b,#ffb300,#ffe93b,#3ccf5a,#28b7f0,#5a5cff,#d94bff,#ff3b3b);display:grid;place-items:center;box-shadow:0 0 0 1.5px rgba(43,35,80,.25)}
+#more b{width:32px;height:32px;border-radius:50%;background:var(--c);box-shadow:0 0 0 4px #fff}
+@media(orientation:portrait){
+ #app{grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr)}
+ #acts{grid-area:1/1;flex-direction:row;padding:10px 12px 0}
+ .act{height:66px}
+ #stage{grid-area:2/1;margin:14px 14px 16px}
+ #tools{grid-area:3/1;flex-direction:row;padding:0 10px;margin:0 14px 12px;height:96px;border-radius:24px}
+ .tool{height:100%;max-height:none;max-width:86px}
+ .tool i{left:50%;top:0;margin:0 0 0 -60px;transform:translateY(62px) rotate(-90deg)}
+ .tool.on{border-radius:18px 18px 0 0}.tool.on i{transform:translateY(38px) rotate(-90deg)}
+ .tool.up i{margin:0 0 0 -28px;transform:translateY(34px)}.tool.up.on i{transform:translateY(14px) scale(1.12)}
+ #paints{grid-area:4/1;gap:12px;padding-inline:12px}
+}
+@media(max-width:640px){#paints{flex-wrap:wrap}#acts{overflow-x:auto}.act{min-width:52px}#tools{overflow-x:auto}.tool{min-width:52px}#cols{order:3}}
+/* ---------- first screen ---------- */
+#home{position:absolute;inset:0;z-index:30;background:var(--desk);overflow:auto;display:grid;align-content:center;justify-items:center;gap:clamp(14px,2.6vh,30px);padding:max(20px,env(safe-area-inset-top)) 22px 20px}
+#home h1{margin:0;font-size:clamp(34px,5.6vw,60px);line-height:1.05;text-align:center}
+#home h1 small{font-size:.5em}
+#hero{width:min(340px,40vh,70vw)}#hero svg{display:block;width:100%;height:auto}
+.starts{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;width:min(960px,100%)}
+.start{flex:1 1 200px;max-width:300px;background:#fff;border-radius:14px;padding:14px 14px 12px;font-size:25px;line-height:1.1;box-shadow:0 8px 0 var(--desk2);transition:transform .12s}
+.start:active{transform:translateY(5px)}
+.start span{display:block;height:clamp(110px,19vh,170px);margin-bottom:8px;border-radius:8px;overflow:hidden;background:#fff}
+.start span svg,.start span img{width:100%;height:100%;object-fit:contain;display:block}
+.start.go{background:var(--acc);color:#fff;box-shadow:0 8px 0 #452fb8}
+.opts{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:center}
+.seg{display:flex;background:rgba(43,35,80,.14);border-radius:999px;padding:4px}
+.seg button{min-width:52px;min-height:44px;border-radius:999px;padding:0 12px}
+.seg button[aria-pressed=true]{background:#fff}
+.ver{margin:0;font-size:13px;font-weight:600;opacity:.7}
+@media(orientation:portrait){.starts{width:min(620px,100%)}.start{flex:1 1 40%}}
+/* ---------- sheets ---------- */
+#sheetWrap{position:absolute;inset:0;z-index:40;background:rgba(43,35,80,.5);display:grid;place-items:center;padding:18px}
+#sheet{background:var(--tray);border-radius:30px;width:min(980px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
+#sheet.sm{width:min(620px,100%)}
+.sh{display:flex;align-items:center;gap:12px;padding:16px 16px 10px 24px;font-size:28px;line-height:1.05}
+.sh>div{flex:1}
+.x{width:56px;height:56px;border-radius:50%;background:#ffdfe0;color:#d0282e;display:grid;place-items:center;flex:none}.x svg{width:26px;height:26px}
+.sb{overflow:auto;-webkit-overflow-scrolling:touch;padding:6px 24px 24px}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:4px 24px 12px;flex:none}
+.tabs button{flex:none;border-radius:999px;background:#fff;padding:6px 16px 6px 8px;display:flex;align-items:center;gap:8px;min-height:52px;box-shadow:0 0 0 2px rgba(43,35,80,.12)}
+.tabs button svg{width:40px;height:40px}.tabs button.on{background:var(--acc);color:#fff}.tabs button.on svg{background:#fff;border-radius:50%}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:16px}
+.pic{position:relative;background:#fff;border-radius:12px;padding:10px 10px 8px;text-align:center;box-shadow:0 4px 0 rgba(43,35,80,.14);line-height:1.1}
+.pic img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:6px;margin-bottom:6px}
+.pic .del{position:absolute;right:-6px;top:-6px;width:44px;height:44px;border-radius:50%;background:#fff;color:#d0282e;box-shadow:0 2px 6px rgba(43,35,80,.35);display:grid;place-items:center}.pic .del svg{width:22px;height:22px}
+.pic.imp{background:#e9e4ff;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:150px}.pic.imp svg{width:80px;height:80px}
+.shapes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.shapes button{background:#fff;border-radius:20px;padding:10px;box-shadow:0 4px 0 rgba(43,35,80,.14);line-height:1.05}
+.shapes button.on{box-shadow:0 0 0 4px var(--acc)}
+.shapes svg{display:block;width:100%;height:auto;max-height:110px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.two button{background:#fff;border-radius:20px;min-height:72px;display:flex;align-items:center;justify-content:center;gap:14px;font-size:20px;box-shadow:0 0 0 2px rgba(43,35,80,.12)}
+.two button.on{box-shadow:0 0 0 4px var(--acc)}.two svg{width:46px;height:46px}
+.papers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.papers button{aspect-ratio:4/3;border-radius:12px;background:var(--k);box-shadow:0 0 0 2px rgba(43,35,80,.2)}
+.papers button.on{box-shadow:0 0 0 5px var(--acc)}
+.shades{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px}
+.shades button{aspect-ratio:1;border-radius:10px;background:var(--k);box-shadow:inset 0 0 0 1.5px rgba(43,35,80,.16)}
+.shades button.on{box-shadow:0 0 0 4px var(--ink)}
+.big{border-radius:22px;min-height:66px;padding:8px 28px;font-size:23px;background:var(--acc);color:#fff;box-shadow:0 5px 0 #452fb8;display:inline-flex;align-items:center;gap:12px;line-height:1.05}
+.big svg{width:32px;height:32px;flex:none}.big.w{background:#fff;color:var(--ink);box-shadow:0 5px 0 rgba(43,35,80,.18)}.big.r{background:#e5322d;box-shadow:0 5px 0 #a81d1a}
+.row{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:18px}
+.done{text-align:center}
+.done img{max-width:100%;max-height:52vh;border-radius:8px;box-shadow:0 6px 0 rgba(43,35,80,.16);-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}
+.done p{margin:14px 0 0;font-size:17px;font-weight:600}
+.empty{text-align:center;padding:30px 0 40px;font-size:22px}
+#mixIn{width:100%;height:60px;border:0;border-radius:16px;background:#fff;padding:6px;margin-top:14px}
+.conf{position:absolute;z-index:60;width:14px;height:14px;top:-20px;border-radius:3px;pointer-events:none;animation:fall 2.2s linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.conf{display:none}}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="tools" role="toolbar" aria-label="画笔 Brushes"></div>
+ <div id="stage"><div id="paper"><div id="mix"><canvas id="paint"></canvas><canvas id="live"></canvas></div><canvas id="lines"></canvas></div><div id="hint" class="off"></div></div>
+ <div id="acts" role="toolbar" aria-label="功能 Actions"></div>
+ <div id="paints"><div id="sizes"></div><div id="cols"></div><button id="more" aria-label="更多颜色 More colors"><b></b></button></div>
+</div>
+<div id="home"></div>
+<div id="sheetWrap" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+<input type="file" id="file" accept="image/*" hidden>
+<script src="vox/index.js?v=12262134"></script>
+<script src="voice.js?v=20261226a"></script>
+<script src="art.js?v=20261226a"></script>
+<script src="draw.js?v=20261226a"></script>
+</body>
+</html>
