@@ -28,6 +28,7 @@ small{display:block;font-size:.66em;opacity:.75;font-weight:600}
 #tools{grid-area:1/1;display:flex;flex-direction:column;padding:8px 0;margin:12px 0;overflow:hidden;background:var(--tray);border-radius:0 26px 26px 0;box-shadow:0 5px 0 var(--desk2)}
 #stage{grid-area:1/2;position:relative;margin:12px 10px}
 #acts{grid-area:1/3;display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:10px 10px 8px 0}
+@media(orientation:landscape) and (max-height:760px){.act{min-height:40px!important;font-size:11px!important}.act svg{width:26px!important;height:26px!important}}
 #paints{grid-area:2/1/3/4;display:flex;align-items:center;justify-content:center;gap:18px;background:var(--tray);padding:10px 16px max(10px,env(safe-area-inset-bottom));border-radius:26px 26px 0 0;box-shadow:0 -4px 0 var(--desk2)}
 .tool{position:relative;flex:1 1 0;min-height:44px;max-height:76px;width:100%}
 .tool i{position:absolute;left:0;top:50%;width:120px;height:46px;margin-top:-23px;transform:translateX(-40px);transition:transform .18s cubic-bezier(.3,1.6,.6,1);filter:drop-shadow(0 3px 0 rgba(120,70,0,.28))}
@@ -69,6 +70,31 @@ small{display:block;font-size:.66em;opacity:.75;font-weight:600}
  #paints{grid-area:4/1;gap:12px;padding-inline:12px}
 }
 @media(max-width:640px){#paints{flex-wrap:wrap}#acts{overflow-x:auto}.act{min-width:52px}#tools{overflow-x:auto}.tool{min-width:52px}#cols{order:3}}
+/* ---------- full screen ---------- */
+#grips{display:none}
+.full #stage,.full #tools,.full #acts,.full #paints{grid-area:auto}
+.full #stage{position:absolute;inset:0;margin:0}
+.full #paper{border-radius:0;box-shadow:none}
+.full #tools,.full #acts,.full #paints{position:absolute;z-index:6;transition:transform .28s cubic-bezier(.3,1.2,.5,1),visibility 0s .28s;visibility:hidden}
+.full.t1 #tools,.full.t1 #paints,.full.t2 #acts{transform:none!important;visibility:visible;transition-delay:0s}
+.full #tools{left:0;top:max(8px,env(safe-area-inset-top));bottom:124px;width:108px;margin:0;transform:translateX(-130px);box-shadow:0 4px 18px rgba(43,35,80,.28)}
+.full #paints{left:0;right:0;bottom:0;transform:translateY(130%);box-shadow:0 -3px 18px rgba(43,35,80,.28)}
+.full #acts{right:0;top:max(8px,env(safe-area-inset-top));width:92px;height:min(720px,calc(100% - 24px));padding:10px;background:rgba(255,200,69,.96);border-radius:26px 0 0 26px;transform:translateX(120px);box-shadow:0 4px 18px rgba(43,35,80,.28)}
+.full #grips{display:block}
+.grip{position:absolute;z-index:5;width:66px;height:66px;border-radius:50%;background:rgba(255,248,230,.8);box-shadow:0 0 0 2px rgba(43,35,80,.16),0 3px 10px rgba(43,35,80,.2);display:grid;place-items:center;opacity:.72;transition:opacity .2s}
+.grip svg{width:32px;height:32px;display:block}
+.grip[disabled]{opacity:.3}
+.grip.pen{left:14px;bottom:max(14px,env(safe-area-inset-bottom));width:80px;height:80px;overflow:hidden;opacity:.9;box-shadow:0 0 0 5px var(--c),0 0 0 7px rgba(43,35,80,.25),0 3px 10px rgba(43,35,80,.2)}
+.grip.pen i{position:absolute;left:-26px;top:22px;width:104px;height:40px;transform:rotate(-45deg)}.grip.pen i svg{width:100%;height:100%}
+.grip.pen.up i{position:static;width:54px;height:54px;transform:none}
+.grip[data-a=undo]{left:112px;bottom:max(18px,env(safe-area-inset-bottom))}
+.grip.menu{right:14px;top:max(14px,env(safe-area-inset-top))}
+.busy .grip{opacity:.12;pointer-events:none}
+.t1 .grip:not(.menu),.t2 .menu{opacity:0;pointer-events:none}
+@media(orientation:portrait){
+ .full #tools{top:auto;bottom:128px;left:14px;right:14px;width:auto;transform:translateY(290px)}
+ .full #acts{left:0;right:0;top:0;width:auto;height:auto;padding:max(10px,env(safe-area-inset-top)) 12px 12px;border-radius:0 0 26px 26px;transform:translateY(-130%)}
+}
 /* ---------- first screen ---------- */
 #home{position:absolute;inset:0;z-index:30;background:var(--desk);overflow:auto;display:grid;align-content:center;justify-items:center;gap:clamp(14px,2.6vh,30px);padding:max(20px,env(safe-area-inset-top)) 22px 20px}
 #home h1{margin:0;font-size:clamp(34px,5.6vw,60px);line-height:1.05;text-align:center}
@@ -132,15 +158,16 @@ small{display:block;font-size:.66em;opacity:.75;font-weight:600}
 <div id="app">
  <div id="tools" role="toolbar" aria-label="画笔 Brushes"></div>
  <div id="stage"><div id="paper"><div id="mix"><canvas id="paint"></canvas><canvas id="live"></canvas></div><canvas id="lines"></canvas></div><div id="hint" class="off"></div></div>
+ <div id="grips"></div>
  <div id="acts" role="toolbar" aria-label="功能 Actions"></div>
  <div id="paints"><div id="sizes"></div><div id="cols"></div><button id="more" aria-label="更多颜色 More colors"><b></b></button></div>
 </div>
 <div id="home"></div>
 <div id="sheetWrap" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
 <input type="file" id="file" accept="image/*" hidden>
-<script src="vox/index.js?v=12262134"></script>
+<script src="vox/index.js?v=12262201"></script>
 <script src="voice.js?v=20261226a"></script>
-<script src="art.js?v=20261226a"></script>
-<script src="draw.js?v=20261226b"></script>
+<script src="art.js?v=20261226c"></script>
+<script src="draw.js?v=20261226c"></script>
 </body>
 </html>

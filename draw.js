@@ -1,7 +1,7 @@
 /* Felix's art studio: brushes, shapes, fill, pages, gallery */
 (()=>{
 const {$,$$,S,save,say,vstop,SFX,L,tx,esc}=window.FV,{TPL,CATS,tplSvg}=window.ART;
-const VER='12-26b';
+const VER='12-26c';
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),TAU=Math.PI*2,rnd=(a=1,b=0)=>b+Math.random()*(a-b);
 const svgImg=s=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s)});
@@ -21,8 +21,25 @@ const M=mk(1,1),mc=M.getContext('2d'),T=mk(1,1),tc=T.getContext('2d'),R=mk(1,1),
 let doc={id:0,w:0,h:0,paper:'#ffffff',tpl:'',dirty:false,used:false},LA=null;/* LA = how dark the line art is, per pixel */
 let undo=[],redo=[];
 function setSize(w,h){for(const c of[paint,live,lines,M,T,R,B]){c.width=w;c.height=h}doc.w=w;doc.h=h;fit()}
-function fit(){const s=$('#stage').getBoundingClientRect(),k=Math.min(s.width/doc.w,s.height/doc.h)||1,p=$('#paper').style,w=Math.floor(doc.w*k),h=Math.floor(doc.h*k);p.width=w+'px';p.height=h+'px';p.left=(s.width-w)/2+'px';p.top=(s.height-h)/2+'px'}
-addEventListener('resize',fit);new ResizeObserver(fit).observe($('#stage'));
+function fit(){const s=$('#stage').getBoundingClientRect(),k=Math.min(s.width/doc.w,s.height/doc.h)||1,p=$('#paper').style,fill=(v,m)=>m-v<6?m:v,w=fill(Math.floor(doc.w*k),s.width),h=fill(Math.floor(doc.h*k),s.height);p.width=w+'px';p.height=h+'px';p.left=(s.width-w)/2+'px';p.top=(s.height-h)/2+'px'}
+/* a new page takes the shape of the space it has, so the paper is as big as it can be */
+const shape=()=>{const s=$('#stage').getBoundingClientRect();return clamp(s.width/s.height||4/3,.6,1.8)},even=v=>Math.round(v/2)*2;
+const pageSize=()=>{const r=shape(),w=Math.sqrt(3.15e6*r);return[even(w),even(w/r)]};
+/* a page with nothing on it follows the screen; a page in use gets more paper around it when the screen has room */
+const artBox=(W,H)=>{const k=Math.min(W/400,H/300);return{k,ox:(W-400*k)/2,oy:(H-300*k)/2}};
+const artImg=(id,W,H,a)=>{const t=TPL.find(t=>t.id===id);return svgImg(tplSvg(t,W,H).replace('0 0 400 300',`${-a.ox/a.k} ${-a.oy/a.k} ${W/a.k} ${H/a.k}`))};
+const near1=(w,h)=>{const r=w/h,q=doc.w/doc.h;return Math.abs(r-q)/r<.003};
+async function refit(){if(doc.used||doc.tpl==='import'||!doc.id)return;const[w,h]=pageSize(),d=doc;if(near1(w,h))return;if(!d.tpl){setSize(w,h);return}
+ const a=artBox(w,h),im=await artImg(d.tpl,w,h,a);if(doc!==d||d.used||down)return;setSize(w,h);useArt(im,a)}
+async function stretch(){if(!doc.used&&doc.tpl!=='import')return refit();
+ const d=doc,r=shape(),W=d.w,H=d.h,q=W/H;if(near1(r,1))return;const w=r>q?even(H*r):W,h=r>q?H:even(W/r);if(w*h>6.1e6)return;
+ const dx=(w-W)>>1,dy=(h-H)>>1;let a=null,im=null;if(d.art){a={k:d.art.k,ox:d.art.ox+dx,oy:d.art.oy+dy};im=await artImg(d.tpl,w,h,a)}
+ if(doc!==d||d.w!==W||d.h!==H)return;if(down){setTimeout(stretch,700);return}
+ const old=mk(W,H),L0=LA;old.getContext('2d').drawImage(paint,0,0);setSize(w,h);pc.drawImage(old,dx,dy);old.width=0;
+ for(const u of[...undo,...redo])u.b=[u.b[0]+dx,u.b[1]+dy,u.b[2],u.b[3]];
+ if(a)useArt(im,a);else if(L0){LA=new Uint8Array(w*h);for(let y=0;y<H;y++)LA.set(L0.subarray(y*W,y*W+W),(y+dy)*w+dx);inkLines();d.lb=null}
+ if(d.used)touched()}
+let rzT=0;addEventListener('resize',()=>{fit();clearTimeout(rzT);rzT=setTimeout(()=>{if(!down)st.full?stretch():refit()},250)});new ResizeObserver(fit).observe($('#stage'));
 
 /* ---------- paper grain: what makes crayon look like crayon ---------- */
 function vnoise(n,cells){const g=new Float32Array(cells*cells).map(()=>Math.random()),o=new Float32Array(n*n),k=cells/n;
@@ -52,7 +69,7 @@ const ERASE={zh:'橡皮擦',en:'Eraser',r:[13,28,56,110]},FILL={zh:'倒颜色',e
 const TOOLKEYS=[...Object.keys(TOOLS),'eraser','fill'];
 const info=k=>TOOLS[k]||(k==='eraser'?ERASE:FILL);
 
-let st={tool:S.tool&&TOOLKEYS.includes(S.tool)?S.tool:'crayon',last:'crayon',col:S.col||'#e5322d',size:S.size??1,shape:'',solid:!!S.solid};
+let st={tool:S.tool&&TOOLKEYS.includes(S.tool)?S.tool:'crayon',last:'crayon',col:S.col||'#e5322d',size:S.size??1,shape:'',solid:!!S.solid,full:!!S.full};
 if(TOOLS[st.tool])st.last=st.tool;
 let cur=null;/* the stroke being drawn */
 
@@ -80,10 +97,10 @@ function wipeLive(){lc.clearRect(0,0,doc.w,doc.h);mc.clearRect(0,0,doc.w,doc.h);
 /* copies are small canvases, not pixel reads: reading pixels back stalls Safari and the next stroke gets lost */
 const piece=(b,src)=>{const c=mk(b[2],b[3]);c.getContext('2d').drawImage(src.canvas,b[0],b[1],b[2],b[3],0,0,b[2],b[3]);return c};
 const drop=a=>{for(const u of a)u.d.width=u.d.height=0};
-function snap(b,src){undo.push({b,d:piece(b,src)});drop(redo);redo=[];let n=0;for(let i=undo.length-1;i>=0;i--){n+=undo[i].b[2]*undo[i].b[3]*4;if(n>100e6||undo.length-i>40){drop(undo.splice(0,i+1));break}}}
+function snap(b,src){undo.push({b,d:piece(b,src)});drop(redo);redo=[];let n=0;for(let i=undo.length-1;i>=0;i--){n+=undo[i].b[2]*undo[i].b[3]*4;if(n>80e6||undo.length-i>40){drop(undo.splice(0,i+1));break}}}
 function clearUndo(){drop(undo);drop(redo);undo=[];redo=[]}
 function swap(a,z,sfx){const u=a.pop();if(!u)return;z.push({b:u.b,d:piece(u.b,pc)});pc.clearRect(...u.b);pc.drawImage(u.d,u.b[0],u.b[1]);drop([u]);sfx();touched()}
-function acts(){const u=$('[data-a=undo]'),r=$('[data-a=redo]');if(u){u.disabled=!undo.length;r.disabled=!redo.length}}
+function acts(){for(const u of $$('[data-a=undo]'))u.disabled=!undo.length;const r=$('[data-a=redo]');if(r)r.disabled=!redo.length}
 let saveT=0;
 function touched(){doc.dirty=doc.used=true;acts();clearTimeout(saveT);saveT=setTimeout(auto,3500)}
 function auto(){if(cur||down||er){saveT=setTimeout(auto,2000);return}store()}
@@ -96,9 +113,9 @@ paper.addEventListener('pointerdown',e=>{e.preventDefault();const pen=e.pointerT
  if(down){if(!pen||down.pen)return;/* the pencil wins over a resting hand */cancel()}
  if(!pen&&(performance.now()-lastPen<900||e.width>95||e.button>0))return;
  if(pen)lastPen=performance.now();vstop();hint();try{paper.setPointerCapture(e.pointerId)}catch(_){}
- const p=at(e);down={id:e.pointerId,pen,p,hx:p.x,hy:p.y};
+ tray(0);app.classList.add('busy');const p=at(e);down={id:e.pointerId,pen,p,hx:p.x,hy:p.y};
  if(st.shape){sh={x:p.x,y:p.y,x1:p.x,y1:p.y,moved:0};begin(st.last);drawShape(true);return}
- if(st.tool==='fill'){down=null;flood(p.x,p.y);return}
+ if(st.tool==='fill'){down=null;app.classList.remove('busy');flood(p.x,p.y);return}
  if(st.tool==='eraser'){bc.clearRect(0,0,doc.w,doc.h);bc.drawImage(paint,0,0);er={x:p.x,y:p.y,r:ERASE.r[st.size],bb:null};rub(p);return}
  begin(st.tool);press(e);cur.x=cur.mx=p.x;cur.y=cur.my=p.y;cur.pts.push(p);ink(p.x,p.y,p.x,p.y,true);comp();
  if(cur.t.air)airLoop();hold(p)});
@@ -112,12 +129,12 @@ paper.addEventListener('pointermove',e=>{if(!down||e.pointerId!==down.id)return;
   for(let i=1;i<=n;i++){const t=i/n,u=1-t,bx=u*u*cur.mx+2*u*t*cur.x+t*t*mx,by=u*u*cur.my+2*u*t*cur.y+t*t*my;ink(ax,ay,bx,by);ax=bx;ay=by}
   cur.mx=mx;cur.my=my;cur.x=p.x;cur.y=p.y;cur.pts.push(p)}
  later();hold(at(e))});
-function up(e){if(!down||e.pointerId!==down.id)return;clearTimeout(holdT);cancelAnimationFrame(air);down=null;
+function up(e){if(!down||e.pointerId!==down.id)return;app.classList.remove('busy');clearTimeout(holdT);cancelAnimationFrame(air);down=null;
  if(sh){drawShape(false);sh=null;commit();SFX.pop();return}
  if(er){const b=box(er.bb,3);if(b[2]>0&&b[3]>0){snap(b,bc);touched()}er=null;return}
  if(cur){if(!cur.done)ink(cur.mx,cur.my,cur.x,cur.y);commit()}}
 paper.addEventListener('pointerup',up);paper.addEventListener('pointercancel',up);
-function cancel(){clearTimeout(holdT);cancelAnimationFrame(air);if(er){pc.clearRect(0,0,doc.w,doc.h);pc.drawImage(B,0,0);er=null}if(cur){wipeLive();cur=null}sh=null;down=null}
+function cancel(){clearTimeout(holdT);cancelAnimationFrame(air);if(er){pc.clearRect(0,0,doc.w,doc.h);pc.drawImage(B,0,0);er=null}if(cur){wipeLive();cur=null}sh=null;down=null;$('#app').classList.remove('busy')}
 for(const t of['touchstart','touchmove','gesturestart','dblclick'])document.addEventListener(t,e=>{if(e.target.closest&&e.target.closest('#paper')||t==='gesturestart'||t==='dblclick')e.preventDefault()},{passive:false});
 /* Safari waits to decide what a tap is, and drops the tap or the stroke that follows it at once. So answer touches ourselves:
    pens, colours and sizes on touch, other buttons on lift. Photo picking and sharing keep the real click they need. */
@@ -197,11 +214,16 @@ function flood(px,py){const W=doc.w,H=doc.h,sx=clamp(px|0,0,W-1),sy=clamp(py|0,0
 
 /* ---------- pages (line art) ---------- */
 function inkLines(){nc.clearRect(0,0,doc.w,doc.h);if(!LA)return;const im=nc.createImageData(doc.w,doc.h),d=im.data,k=darkPaper()?255:22;for(let i=0;i<LA.length;i++){const j=i*4;d[j]=d[j+1]=k;d[j+2]=darkPaper()?255:30;d[j+3]=LA[i]}nc.putImageData(im,0,0)}
-function readLines(img){const c=T,x=tc;x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;x.fillStyle='#fff';x.fillRect(0,0,doc.w,doc.h);const k=Math.min(doc.w/img.width,doc.h/img.height);x.drawImage(img,(doc.w-img.width*k)/2,(doc.h-img.height*k)/2,img.width*k,img.height*k);x.restore();const d=x.getImageData(0,0,doc.w,doc.h).data;LA=new Uint8Array(doc.w*doc.h);for(let i=0;i<LA.length;i++)LA[i]=255-(d[i*4]*77+d[i*4+1]*151+d[i*4+2]*28>>8);x.clearRect(0,0,doc.w,doc.h)}
+/* put the line art on the page; ground lines that reach the edge of the drawing run on to the edge of the paper */
+function useArt(img,a){doc.art=a;const W=doc.w,H=doc.h,x=tc;x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(img,0,0,W,H);
+ const t=TPL.find(t=>t.id===doc.tpl),l=Math.ceil(a.ox),r=Math.floor(a.ox+400*a.k),up=Math.ceil(a.oy),dn=Math.floor(a.oy+300*a.k);
+ if(t.id!=='solar'){x.fillRect(0,0,l,H);x.fillRect(r,0,W-r,H);x.fillRect(0,0,W,up);x.fillRect(0,dn,W,H-dn);
+  if(l>1)for(const[c,e]of[[l+2,0],[r-3,W]]){const d=x.getImageData(c,0,1,H).data;x.strokeStyle='#000';x.lineWidth=(t.sw||2.6)*a.k;x.lineCap='butt';for(let y=0,s=-1;y<=H;y++){const on=y<H&&d[y*4]<128;if(on&&s<0)s=y;if(!on&&s>=0){const m=(s+y)/2;x.beginPath();x.moveTo(c,m);x.lineTo(e,m);x.stroke();s=-1}}}}
+ x.restore();const d=x.getImageData(0,0,W,H).data;LA=new Uint8Array(W*H);for(let i=0;i<LA.length;i++)LA[i]=255-(d[i*4]*77+d[i*4+1]*151+d[i*4+2]*28>>8);x.clearRect(0,0,W,H);inkLines()}
 function setPaper(c){doc.paper=c;paper.style.background=c;if(LA)inkLines()}
-async function fresh(o={}){await store();cancel();clearUndo();const port=!o.tpl&&!o.land&&innerHeight>innerWidth;doc={id:Date.now(),paper:'#ffffff',tpl:o.tpl||'',dirty:false,used:false};LA=null;setSize(port?1536:2048,port?2048:1536);
- if(o.tpl){const t=TPL.find(t=>t.id===o.tpl);readLines(await svgImg(tplSvg(t,2048,1536)))}
- setPaper(o.paper||'#ffffff');if(LA)inkLines();acts();SFX.page()}
+async function fresh(o={}){await store();cancel();clearUndo();doc={id:Date.now(),paper:'#ffffff',tpl:o.tpl||'',dirty:false,used:false};LA=null;setSize(...pageSize());
+ setPaper(o.paper||'#ffffff');if(o.tpl){const d=doc,a=artBox(d.w,d.h),im=await artImg(o.tpl,d.w,d.h,a);if(doc!==d)return;useArt(im,a)}
+ acts();SFX.page()}
 
 /* ---------- gallery: every picture is kept on this iPad by itself ---------- */
 let DB=null;const mem={pics:new Map(),tpls:new Map()};
@@ -215,17 +237,17 @@ const imgOf=b=>new Promise((ok,no)=>{const u=URL.createObjectURL(b),i=new Image(
 function flat(w=doc.w){const k=w/doc.w,c=mk(w,Math.round(doc.h*k)),x=c.getContext('2d');x.fillStyle=doc.paper;x.fillRect(0,0,c.width,c.height);x.drawImage(paint,0,0,c.width,c.height);if(LA)x.drawImage(lines,0,0,c.width,c.height);return c}
 let storing=null;
 function store(){if(!doc.dirty||!doc.used)return Promise.resolve();clearTimeout(saveT);const d=doc;d.dirty=false;
- const thumb=flat(520).toDataURL('image/jpeg',.82),needLines=d.tpl==='import'&&!d.lb;
- storing=(async()=>{const a=blobOf(paint),l=needLines?blobOf(lines):null;const pb=await(await a).arrayBuffer();if(l)d.lb=await(await l).arrayBuffer();const ok=await dbPut('pics',{id:d.id,ts:Date.now(),w:d.w,h:d.h,paper:d.paper,tpl:d.tpl,paint:pb,lb:d.lb||null,thumb});if(!ok&&d===doc)d.dirty=true;return ok})().catch(()=>{d.dirty=true;return false});return storing}
+ const thumb=flat(520).toDataURL('image/jpeg',.82),needLines=d.tpl==='import'&&LA&&!d.lb;
+ storing=(async()=>{const a=blobOf(paint),l=needLines?blobOf(lines):null;const pb=await(await a).arrayBuffer();if(l)d.lb=await(await l).arrayBuffer();const ok=await dbPut('pics',{id:d.id,ts:Date.now(),w:d.w,h:d.h,paper:d.paper,tpl:d.tpl,paint:pb,lb:d.lb||null,art:d.art||null,thumb});if(!ok&&d===doc)d.dirty=true;return ok})().catch(()=>{d.dirty=true;return false});return storing}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)store()});addEventListener('pagehide',()=>store());
 async function openPic(o){await store();cancel();clearUndo();doc={id:o.id,paper:o.paper,tpl:o.tpl,lb:o.lb,dirty:false,used:true};LA=null;setSize(o.w,o.h);pc.drawImage(await imgOf(new Blob([o.paint],{type:'image/png'})),0,0);
- if(o.tpl==='import'&&o.lb){nc.drawImage(await imgOf(new Blob([o.lb],{type:'image/png'})),0,0);const d=nc.getImageData(0,0,o.w,o.h).data;LA=new Uint8Array(o.w*o.h);for(let i=0;i<LA.length;i++)LA[i]=d[i*4+3]}
- else if(o.tpl){const t=TPL.find(t=>t.id===o.tpl);if(t)readLines(await svgImg(tplSvg(t,2048,1536)))}
- setPaper(o.paper);if(LA)inkLines();acts();SFX.page();closeHome();closeSheet()}
+ if(o.lb){nc.drawImage(await imgOf(new Blob([o.lb],{type:'image/png'})),0,0);const d=nc.getImageData(0,0,o.w,o.h).data;LA=new Uint8Array(o.w*o.h);for(let i=0;i<LA.length;i++)LA[i]=d[i*4+3]}
+ else if(TPL.some(t=>t.id===o.tpl)){const a=o.art||artBox(o.w,o.h);useArt(await artImg(o.tpl,o.w,o.h,a),a)}
+ setPaper(o.paper);acts();SFX.page();closeHome();closeSheet();if(st.full)stretch()}
 
 /* a photo or picture becomes a page: keep only what is darker than its surroundings */
 async function importPic(file){let img;try{img=await imgOf(file)}catch(e){sheet(tx('打不开这张图片','That picture won’t open'),`<div class="empty">${tx('换一张试试。','Try another one.')}</div>`,'sm');return}
- const port=img.height>img.width*1.05,W=port?1536:2048,H=port?2048:1536,c=mk(W,H),x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,W,H);const k=Math.min(W/img.width,H/img.height),w=img.width*k,h=img.height*k,ox=(W-w)/2,oy=(H-h)/2;x.drawImage(img,ox,oy,w,h);
+ const[W,H]=pageSize(),c=mk(W,H),x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,W,H);const k=Math.min(W/img.width,H/img.height),w=img.width*k,h=img.height*k,ox=(W-w)/2,oy=(H-h)/2;x.drawImage(img,ox,oy,w,h);
  const d=x.getImageData(0,0,W,H).data,n=W*H,g=new Uint8Array(n);for(let i=0;i<n;i++)g[i]=d[i*4]*77+d[i*4+1]*151+d[i*4+2]*28>>8;
  const I=new Float64Array((W+1)*(H+1));for(let y=0;y<H;y++){let s=0;for(let X=0;X<W;X++){s+=g[y*W+X];I[(y+1)*(W+1)+X+1]=I[y*(W+1)+X+1]+s}}
  const a=new Uint8Array(n),q=34;for(let y=0;y<H;y++){const y0=Math.max(Math.ceil(oy),y-q),y1=Math.min(Math.floor(oy+h),y+q+1);for(let X=0;X<W;X++){if(X<ox+4||X>ox+w-5||y<oy+4||y>oy+h-5)continue;const x0=Math.max(Math.ceil(ox),X-q),x1=Math.min(Math.floor(ox+w),X+q+1),m=(I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0])/((x1-x0)*(y1-y0)),v=g[y*W+X],t=(m*.9-6-v)/26;a[y*W+X]=v<46?255:clamp(t,0,1)*255}}
@@ -233,10 +255,10 @@ async function importPic(file){let img;try{img=await imgOf(file)}catch(e){sheet(
  const pv=s=>{const t=mk(520,Math.round(520*H/W)),e=t.getContext('2d');e.fillStyle='#fff';e.fillRect(0,0,t.width,t.height);e.drawImage(s,0,0,t.width,t.height);return t.toDataURL('image/jpeg',.85)};
  const th=pv(z);sheet(tx('变成哪一种？','Which one?'),`<div class="grid"><button class="pic" data-i="lines"><img src="${th}" alt="">${tx('黑线，用来涂色','Lines to color in')}</button><button class="pic" data-i="photo"><img src="${pv(c)}" alt="">${tx('原图，在上面画','Draw on the picture')}</button></div>`,'sm');
  say('变成黑线来涂色，还是在原图上画？','Lines to color in, or draw on the picture?');
- $('#sheet').onclick=async e=>{const b=e.target.closest('[data-i]');if(!b)return;SFX.tap();closeSheet();closeHome();await fresh({land:!port});if(port!==(doc.w<doc.h))setSize(W,H);
-  if(b.dataset.i==='photo'){pc.drawImage(c,0,0);touched()}else{doc.tpl='import';LA=a;inkLines();const lb=await(await blobOf(z)).arrayBuffer();doc.lb=lb;dbPut('tpls',{id:doc.id,ts:Date.now(),w:W,h:H,lb,thumb:th})}}}
+ $('#sheet').onclick=async e=>{const b=e.target.closest('[data-i]');if(!b)return;SFX.tap();closeSheet();closeHome();await fresh();setSize(W,H);
+  if(b.dataset.i==='photo'){pc.drawImage(c,0,0);touched()}else{doc.tpl='import';LA=a;inkLines();const lb=await(await blobOf(z)).arrayBuffer();doc.lb=lb;dbPut('tpls',{id:doc.id,ts:Date.now(),w:W,h:H,lb,thumb:th})}if(st.full)stretch()}}
 $('#file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importPic(f)});
-async function openImported(o){await fresh({land:o.w>o.h});if(doc.w!==o.w)setSize(o.w,o.h);doc.tpl='import';doc.lb=o.lb;nc.drawImage(await imgOf(new Blob([o.lb],{type:'image/png'})),0,0);const d=nc.getImageData(0,0,o.w,o.h).data;LA=new Uint8Array(o.w*o.h);for(let i=0;i<LA.length;i++)LA[i]=d[i*4+3];inkLines()}
+async function openImported(o){await fresh();setSize(o.w,o.h);doc.tpl='import';doc.lb=o.lb;nc.drawImage(await imgOf(new Blob([o.lb],{type:'image/png'})),0,0);const d=nc.getImageData(0,0,o.w,o.h).data;LA=new Uint8Array(o.w*o.h);for(let i=0;i<LA.length;i++)LA[i]=d[i*4+3];inkLines();if(st.full)stretch()}
 
 /* ---------- pictures for the buttons ---------- */
 const ic=(s,x='')=>`<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ${x}>${s}</svg>`;
@@ -244,6 +266,7 @@ const IC={home:ic('<path d="M4 15L16 5l12 10M8 13v13h16V13"/>'),undo:ic('<path d
  shape:ic('<circle cx="11" cy="11" r="7"/><path d="M22 15l7 13H15z"/>'),pages:ic('<rect x="4" y="5" width="24" height="22" rx="3"/><circle cx="12" cy="13" r="3"/><path d="M5 25l8-7 5 4 4-4 6 5"/>'),
  paper:ic('<path d="M7 4h13l6 6v18H7z"/><path d="M20 4v6h6"/>'),neu:ic('<path d="M7 4h13l6 6v18H7zM16 13v9M11.500 17.500h9"/>'),book:ic('<path d="M16 8c-3-3-8-3-12-2v19c4-1 9-1 12 2 3-3 8-3 12-2V6c-4-1-9-1-12 2zM16 8v19"/>'),
  save:ic('<path d="M16 4v15M9 13l7 7 7-7M5 22v5h22v-5"/>'),x:ic('<path d="M7 7l18 18M25 7L7 25"/>'),bin:ic('<path d="M6 9h20M12 9V5h8v4M8 9l2 18h12l2-18M14 14v8M18 14v8"/>'),cam:ic('<rect x="3" y="9" width="26" height="18" rx="4"/><path d="M11 9l2-4h6l2 4"/><circle cx="16" cy="18" r="5"/>'),
+ full:ic('<path d="M5 12V5h7M20 5h7v7M27 20v7h-7M12 27H5v-7"/>'),small:ic('<path d="M12 5v7H5M27 12h-7V5M20 27v-7h7M5 20h7v7"/>'),menu:ic('<path d="M6 9h20M6 16h20M6 23h20"/>'),
  pen:ic('<path d="M6 26l2-7L22 5l5 5-14 14z"/>'),snd:ic('<path d="M5 12v8h5l7 6V6l-7 6zM22 11q4 5 0 10"/>'),mute:ic('<path d="M5 12v8h5l7 6V6l-7 6zM22 13l6 6M28 13l-6 6"/>')};
 const TV=s=>`<svg viewBox="0 0 120 46">${s}</svg>`,UP=s=>`<svg viewBox="0 0 60 60">${s}</svg>`;
 const TI={
@@ -263,13 +286,13 @@ const shIcon=k=>{const free={orbit:[40,26],line:[60,-50]}[k]||[0,0],o=SH[k].g(k=
 const HERO='<svg viewBox="0 0 340 230"><defs><clipPath id="fc"><circle cx="170" cy="98" r="50"/></clipPath></defs><path d="M96 230q2-74 74-74t74 74z" fill="#6a4cff"/><path d="M130 230v-52q40 18 80 0v52z" fill="#fff"/><circle cx="150" cy="206" r="9" fill="#e5322d"/><circle cx="176" cy="215" r="7" fill="#2583f0"/><circle cx="194" cy="200" r="8" fill="#ffc400"/><circle cx="170" cy="98" r="54" fill="#f3c9a4"/><image href="img/face-grin.jpg" x="120" y="48" width="100" height="100" preserveAspectRatio="xMidYMid slice" clip-path="url(#fc)"/><path d="M108 66q-10-46 56-50 74-4 74 34 0 18-22 20-52-18-108-4z" fill="#e5322d"/><path d="M160 16q0-10 8-12 6 4 2 13z" fill="#a3182a"/><path d="M112 58q48-18 112 2" stroke="#fff" stroke-width="4" fill="none" opacity=".35"/><path d="M96 226q-34-10-40-44" stroke="#6a4cff" stroke-width="30" stroke-linecap="round" fill="none"/><path d="M244 226q30-14 36-54" stroke="#6a4cff" stroke-width="30" stroke-linecap="round" fill="none"/><circle cx="281" cy="164" r="15" fill="#f3c9a4"/><path d="M262 196l30-84" stroke="#c4712c" stroke-width="8" stroke-linecap="round"/><path d="M288 124l7-21" stroke="#c3cad9" stroke-width="11"/><path d="M289 103q-3-20 15-32 6 22-5 36z" fill="#2583f0"/><path d="M8 164q6-42 56-38 44 6 38 38-4 24-28 20-14-2-14 10 0 14-20 12-36-4-32-42z" fill="#e0a860"/><circle cx="32" cy="158" r="9" fill="#e5322d"/><circle cx="50" cy="143" r="9" fill="#ffc400"/><circle cx="73" cy="144" r="9" fill="#2fae4f"/><circle cx="33" cy="182" r="9" fill="#2583f0"/><circle cx="60" cy="178" r="13" fill="#f3c9a4"/></svg>';
 
 /* ---------- table ---------- */
-const ACTS=[['home','回首页','Home',IC.home],['undo','撤回','Undo',IC.undo],['redo','恢复','Redo',IC.redo],['shape','图形','Shapes',IC.shape],['pages','涂色','Pages',IC.pages],['paper','纸','Paper',IC.paper],['neu','新的','New',IC.neu],['book','画册','Album',IC.book],['save','保存','Save',IC.save]];
-function drawActs(){$('#acts').innerHTML=ACTS.map(([k,z,e,i])=>`<button class="act ${k==='save'?'save':''} ${k==='shape'&&st.shape?'on':''}" data-a="${k}" aria-label="${z} ${e}">${k==='shape'&&st.shape?shIcon(st.shape).replace(/#2b2350/,'#fff').replace('#ffe08c','none').replace('5.500','9'):i}<span>${S.lang==='en'?e:z}</span></button>`).join('');acts()}
+const ACTS=[['home','回首页','Home',IC.home],['undo','撤回','Undo',IC.undo],['redo','恢复','Redo',IC.redo],['shape','图形','Shapes',IC.shape],['pages','涂色','Pages',IC.pages],['paper','纸','Paper',IC.paper],['neu','新的','New',IC.neu],['book','画册','Album',IC.book],['full','全屏','Full',IC.full],['save','保存','Save',IC.save]];
+function drawActs(){$('#acts').innerHTML=ACTS.map(([k,z,e,i])=>{if(k==='full'&&st.full)[z,e,i]=['缩小','Smaller',IC.small];return`<button class="act ${k==='save'?'save':''} ${k==='shape'&&st.shape?'on':''}" data-a="${k}" aria-label="${z} ${e}">${k==='shape'&&st.shape?shIcon(st.shape).replace(/#2b2350/,'#fff').replace('#ffe08c','none').replace('5.500','9'):i}<span>${S.lang==='en'?e:z}</span></button>`}).join('');acts();grips()}
 function drawTools(){$('#tools').innerHTML=TOOLKEYS.map(k=>`<button class="tool ${/spray|fill/.test(k)?'up':''}" data-t="${k}" aria-label="${info(k).zh} ${info(k).en}"><i>${TI[k]}</i></button>`).join('')}
 function sync(){document.documentElement.style.setProperty('--c',st.col);for(const b of $$('.tool')){const on=st.shape?b.dataset.t===st.last:b.dataset.t===st.tool;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)}
  for(const b of $$('#cols button'))b.classList.toggle('on',b.dataset.c===st.col);
  $('#sizes').innerHTML=[10,18,28,40].map((d,i)=>`<button data-z="${i}" class="${st.size===i?'on':''}" aria-label="${L('大小','Size')} ${i+1}"><b style="width:${d}px;height:${d}px${st.tool==='eraser'&&!st.shape?';background:#ff9db5':''}"></b></button>`).join('');
- Object.assign(S,{tool:st.tool,col:st.col,size:st.size,solid:st.solid});save()}
+ Object.assign(S,{tool:st.tool,col:st.col,size:st.size,solid:st.solid});save();grips()}
 let hT=0;function hint(z,e){const h=$('#hint');clearTimeout(hT);if(!z){h.classList.add('off');return}h.innerHTML=tx(z,e);h.classList.remove('off');hT=setTimeout(()=>h.classList.add('off'),4200)}
 $('#cols').innerHTML=COL.map(([c,z,e])=>`<button data-c="${c}" style="--k:${c}" aria-label="${z} ${e}"></button>`).join('');
 $('#cols').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;const c=COL.find(x=>x[0]===b.dataset.c);setCol(c[0]);say(c[1],c[2])};
@@ -277,8 +300,17 @@ function setCol(c){st.col=c;if(st.tool==='eraser')st.tool=st.last;SFX.tap();sync
 $('#sizes').onclick=e=>{const b=e.target.closest('[data-z]');if(!b)return;st.size=+b.dataset.z;SFX.tap();sync()};
 const HOW={eraser:['橡皮擦！擦错了可以点撤回。','Eraser! Tap undo if you rub out too much.'],fill:['倒颜色！点一点图里的空白。','Paint bucket! Tap a space to fill it.']};
 $('#tools').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;const k=b.dataset.t;st.tool=k;st.shape='';if(TOOLS[k])st.last=k;SFX.tap();sync();drawActs();const h=HOW[k];h?say(...h):say(info(k).zh,info(k).en);hint(info(k).zh,info(k).en)};
+/* ---------- full screen: the paper fills everything, tools wait behind small see-through buttons ---------- */
+const app=$('#app');
+function tray(k){app.classList.toggle('t1',k===1);app.classList.toggle('t2',k===2)}
+function grips(){const g=$('#grips');if(!st.full){g.innerHTML='';return}const k=st.tool;
+ g.innerHTML=`<button class="grip pen ${st.shape||/spray|fill/.test(k)?'up':''}" data-g1 aria-label="${L('画具','Tools')}"><i>${st.shape?shIcon(st.shape).replace('#2b2350',st.col).replace('#ffe08c',st.solid?st.col:'#fff'):TI[k]}</i></button><button class="grip" data-a="undo" aria-label="${L('撤回','Undo')}">${IC.undo}</button><button class="grip menu" data-g2 aria-label="${L('更多按钮','More buttons')}">${IC.menu}</button>`;acts()}
+function setFull(v,quiet){st.full=v;S.full=v;save();app.classList.toggle('full',v);tray(0);if(quiet)return;fit();v?stretch():refit();fit();drawActs()}
+$('#grips').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.a==='undo')return swap(undo,redo,SFX.undo);SFX.tap();tray('g1'in b.dataset?1:2)};
 $('#acts').onclick=e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const k=b.dataset.a;
  if(k==='undo')return swap(undo,redo,SFX.undo);if(k==='redo')return swap(redo,undo,SFX.redo);SFX.tap();
+ if(k==='full'){setFull(!st.full);st.full?say('全屏画画！点左下角的笔，工具就出来。','Full screen! Tap the pen in the corner to get your tools.'):say('工具都回来了！','All the tools are back!');return}
+ tray(0);
  if(k==='home')goHome();if(k==='shape')shapeSheet();if(k==='pages')pageSheet();if(k==='paper')paperSheet();if(k==='book')bookSheet();if(k==='save')saveSheet();
  if(k==='neu'){fresh();say('一张新的纸！','A new sheet of paper!')}};
 $('#more').onclick=()=>{SFX.tap();mixSheet()};
@@ -334,9 +366,9 @@ async function goHome(first){await store();if(storing)await storing;const a=awai
 function closeHome(){$('#home').hidden=true}
 
 /* ---------- start ---------- */
-drawTools();drawActs();setSize(...(innerHeight>innerWidth?[1536,2048]:[2048,1536]));doc.id=Date.now();setPaper('#ffffff');sync();goHome(true);
+drawTools();drawActs();setFull(st.full,true);setSize(...pageSize());doc.id=Date.now();setPaper('#ffffff');sync();goHome(true);
 /* make the paper grain ahead of time so the first stroke is not late */
 ['crayon','pencil','water','chalk'].forEach((k,i)=>setTimeout(()=>tex(k),200+i*150));
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-window.DRAW={st,sync,get doc(){return doc},get LA(){return LA},TPL,flat,fresh,store,setPaper,undoN:()=>undo.length};
+window.DRAW={setFull,st,sync,get doc(){return doc},get LA(){return LA},TPL,flat,fresh,store,setPaper,undoN:()=>undo.length};
 })();
