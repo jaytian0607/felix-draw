@@ -1,7 +1,7 @@
 /* Felix's art studio: brushes, shapes, fill, pages, gallery */
 (()=>{
 const {$,$$,S,save,say,vstop,SFX,L,tx,esc}=window.FV,{TPL,CATS,tplSvg}=window.ART;
-const VER='12-26a';
+const VER='12-26b';
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),TAU=Math.PI*2,rnd=(a=1,b=0)=>b+Math.random()*(a-b);
 const svgImg=s=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s)});
@@ -68,16 +68,21 @@ function grow(a,b,c,d){const g=(o)=>o?[Math.min(o[0],a),Math.min(o[1],b),Math.ma
 const box=(b,p=0)=>{const x=clamp(Math.floor(b[0]-p),0,doc.w),y=clamp(Math.floor(b[1]-p),0,doc.h);return[x,y,clamp(Math.ceil(b[2]+p),0,doc.w)-x,clamp(Math.ceil(b[3]+p),0,doc.h)-y]};
 const clip=(c,[x,y,w,h],fn)=>{c.save();c.beginPath();c.rect(x,y,w,h);c.clip();c.clearRect(x,y,w,h);fn();c.restore()};
 /* ink mask -> visible stroke: opacity, paper grain and the darker rim of wet paint */
-function comp(){if(!fr)return;const b=box(fr,cur.t.wet?10:0);fr=null;const[x,y,w,h]=b;if(w<=0||h<=0)return;const t=cur.t;
- if(t.wet){const e=clamp(cur.r*.09,3,8);clip(tc,b,()=>{tc.drawImage(M,0,0);tc.globalCompositeOperation='destination-in';for(let i=0;i<8;i++)tc.drawImage(M,Math.cos(i*TAU/8)*e,Math.sin(i*TAU/8)*e)});clip(rc,b,()=>{rc.drawImage(M,0,0);rc.globalCompositeOperation='destination-out';rc.drawImage(T,0,0)})}
- clip(lc,b,()=>{lc.globalAlpha=t.a;lc.drawImage(M,x,y,w,h,x,y,w,h);if(t.wet){lc.globalAlpha=.4;lc.drawImage(R,x,y,w,h,x,y,w,h)}
+let raf=0;const later=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(cur)comp()})};
+function comp(last){if(!fr)return;const b=box(fr,cur.t.wet?10:0);fr=null;const[x,y,w,h]=b;if(w<=0||h<=0)return;const t=cur.t;
+ if(t.wet&&last){/* the rim of wet paint is slow to work out, so it appears when the brush lifts */const e=clamp(cur.r*.09,3,8);const D=(c,i,p=0,q=0)=>c.drawImage(i,x,y,w,h,x+p,y+q,w,h);clip(tc,b,()=>{D(tc,M);tc.globalCompositeOperation='destination-in';for(let i=0;i<8;i++)D(tc,M,Math.cos(i*TAU/8)*e,Math.sin(i*TAU/8)*e)});clip(rc,b,()=>{D(rc,M);rc.globalCompositeOperation='destination-out';D(rc,T)})}
+ clip(lc,b,()=>{lc.globalAlpha=t.a;lc.drawImage(M,x,y,w,h,x,y,w,h);if(t.wet&&last){lc.globalAlpha=.4;lc.drawImage(R,x,y,w,h,x,y,w,h)}
   if(t.tex){lc.globalAlpha=1;lc.globalCompositeOperation='destination-in';lc.fillStyle=tex(t.tex);lc.translate(cur.ox,cur.oy);lc.fillRect(x-cur.ox,y-cur.oy,w,h)}})}
-function commit(){if(!cur||!cur.bb){cur=null;return}comp();const b=box(cur.bb,12),[x,y,w,h]=b;if(w>0&&h>0){snap(b,pc);pc.globalCompositeOperation=cur.t.blend||'source-over';pc.drawImage(live,x,y,w,h,x,y,w,h);pc.globalCompositeOperation='source-over';lc.clearRect(x,y,w,h);mc.clearRect(x,y,w,h)}cur=null;touched()}
+function commit(){if(!cur||!cur.bb){cur=null;return}if(cur.t.wet)grow(...cur.bb);comp(true);const b=box(cur.bb,12),[x,y,w,h]=b;if(w>0&&h>0){snap(b,pc);pc.globalCompositeOperation=cur.t.blend||'source-over';pc.drawImage(live,x,y,w,h,x,y,w,h);pc.globalCompositeOperation='source-over';lc.clearRect(x,y,w,h);mc.clearRect(x,y,w,h)}cur=null;touched()}
 function wipeLive(){lc.clearRect(0,0,doc.w,doc.h);mc.clearRect(0,0,doc.w,doc.h);fr=null}
 
 /* ---------- undo / redo keep only the part of the picture that changed ---------- */
-function snap(b,src){undo.push({b,d:src.getImageData(...b)});redo=[];let n=0;for(let i=undo.length-1;i>=0;i--){n+=undo[i].b[2]*undo[i].b[3]*4;if(n>150e6||undo.length-i>40){undo.splice(0,i+1);break}}}
-function swap(a,z,sfx){const u=a.pop();if(!u)return;z.push({b:u.b,d:pc.getImageData(...u.b)});pc.putImageData(u.d,u.b[0],u.b[1]);sfx();touched()}
+/* copies are small canvases, not pixel reads: reading pixels back stalls Safari and the next stroke gets lost */
+const piece=(b,src)=>{const c=mk(b[2],b[3]);c.getContext('2d').drawImage(src.canvas,b[0],b[1],b[2],b[3],0,0,b[2],b[3]);return c};
+const drop=a=>{for(const u of a)u.d.width=u.d.height=0};
+function snap(b,src){undo.push({b,d:piece(b,src)});drop(redo);redo=[];let n=0;for(let i=undo.length-1;i>=0;i--){n+=undo[i].b[2]*undo[i].b[3]*4;if(n>100e6||undo.length-i>40){drop(undo.splice(0,i+1));break}}}
+function clearUndo(){drop(undo);drop(redo);undo=[];redo=[]}
+function swap(a,z,sfx){const u=a.pop();if(!u)return;z.push({b:u.b,d:piece(u.b,pc)});pc.clearRect(...u.b);pc.drawImage(u.d,u.b[0],u.b[1]);drop([u]);sfx();touched()}
 function acts(){const u=$('[data-a=undo]'),r=$('[data-a=redo]');if(u){u.disabled=!undo.length;r.disabled=!redo.length}}
 let saveT=0;
 function touched(){doc.dirty=doc.used=true;acts();clearTimeout(saveT);saveT=setTimeout(auto,3500)}
@@ -106,7 +111,7 @@ paper.addEventListener('pointermove',e=>{if(!down||e.pointerId!==down.id)return;
  for(const q of L){const p=at(q);if(Math.hypot(p.x-cur.x,p.y-cur.y)<2.5)continue;press(q);const mx=(cur.x+p.x)/2,my=(cur.y+p.y)/2,d=Math.hypot(mx-cur.mx,my-cur.my),n=Math.max(1,Math.ceil(d/14));let ax=cur.mx,ay=cur.my;
   for(let i=1;i<=n;i++){const t=i/n,u=1-t,bx=u*u*cur.mx+2*u*t*cur.x+t*t*mx,by=u*u*cur.my+2*u*t*cur.y+t*t*my;ink(ax,ay,bx,by);ax=bx;ay=by}
   cur.mx=mx;cur.my=my;cur.x=p.x;cur.y=p.y;cur.pts.push(p)}
- comp();hold(at(e))});
+ later();hold(at(e))});
 function up(e){if(!down||e.pointerId!==down.id)return;clearTimeout(holdT);cancelAnimationFrame(air);down=null;
  if(sh){drawShape(false);sh=null;commit();SFX.pop();return}
  if(er){const b=box(er.bb,3);if(b[2]>0&&b[3]>0){snap(b,bc);touched()}er=null;return}
@@ -114,8 +119,15 @@ function up(e){if(!down||e.pointerId!==down.id)return;clearTimeout(holdT);cancel
 paper.addEventListener('pointerup',up);paper.addEventListener('pointercancel',up);
 function cancel(){clearTimeout(holdT);cancelAnimationFrame(air);if(er){pc.clearRect(0,0,doc.w,doc.h);pc.drawImage(B,0,0);er=null}if(cur){wipeLive();cur=null}sh=null;down=null}
 for(const t of['touchstart','touchmove','gesturestart','dblclick'])document.addEventListener(t,e=>{if(e.target.closest&&e.target.closest('#paper')||t==='gesturestart'||t==='dblclick')e.preventDefault()},{passive:false});
+/* Safari waits to decide what a tap is, and drops the tap or the stroke that follows it at once. So answer touches ourselves:
+   pens, colours and sizes on touch, other buttons on lift. Photo picking and sharing keep the real click they need. */
+let tp=null;
+document.addEventListener('touchstart',e=>{const b=e.target.closest&&e.target.closest('button,[role=button]'),t=e.changedTouches[0];tp=null;if(!b||b.closest('#paper'))return;
+ if(b.closest('#tools,#cols,#sizes')){e.preventDefault();b.click();return}
+ if(!b.closest('[data-imp],[data-g]'))tp={b,id:t.identifier,x:t.clientX,y:t.clientY}},{passive:false});
+document.addEventListener('touchend',e=>{const t=e.changedTouches[0],q=tp;if(!q||t.identifier!==q.id)return;tp=null;if(Math.hypot(t.clientX-q.x,t.clientY-q.y)>24||!e.cancelable)return;e.preventDefault();if(q.b.isConnected)q.b.click()},{passive:false});
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('.done img'))e.preventDefault()});
-function airLoop(){let n=0;const f=()=>{if(!cur||!down)return;if(++n%2===0){cur.t.dab(cur.x,cur.y,cur.rr);const p=cur.rr+5;grow(cur.x-p,cur.y-p,cur.x+p,cur.y+p);comp()}air=requestAnimationFrame(f)};air=requestAnimationFrame(f)}
+function airLoop(){let n=0;const f=()=>{if(!cur||!down)return;if(++n%2===0){cur.t.dab(cur.x,cur.y,cur.rr);const p=cur.rr+5;grow(cur.x-p,cur.y-p,cur.x+p,cur.y+p);later()}air=requestAnimationFrame(f)};air=requestAnimationFrame(f)}
 function rub(p){pc.save();pc.globalCompositeOperation='destination-out';pc.lineCap='round';pc.lineWidth=er.r*2;pc.strokeStyle='#000';pc.beginPath();pc.moveTo(er.x,er.y);pc.lineTo(p.x+.01,p.y);pc.stroke();pc.restore();
  const q=er.r+3,a=[Math.min(er.x,p.x)-q,Math.min(er.y,p.y)-q,Math.max(er.x,p.x)+q,Math.max(er.y,p.y)+q],o=er.bb;er.bb=o?[Math.min(o[0],a[0]),Math.min(o[1],a[1]),Math.max(o[2],a[2]),Math.max(o[3],a[3])]:a;er.x=p.x;er.y=p.y}
 
@@ -187,7 +199,7 @@ function flood(px,py){const W=doc.w,H=doc.h,sx=clamp(px|0,0,W-1),sy=clamp(py|0,0
 function inkLines(){nc.clearRect(0,0,doc.w,doc.h);if(!LA)return;const im=nc.createImageData(doc.w,doc.h),d=im.data,k=darkPaper()?255:22;for(let i=0;i<LA.length;i++){const j=i*4;d[j]=d[j+1]=k;d[j+2]=darkPaper()?255:30;d[j+3]=LA[i]}nc.putImageData(im,0,0)}
 function readLines(img){const c=T,x=tc;x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;x.fillStyle='#fff';x.fillRect(0,0,doc.w,doc.h);const k=Math.min(doc.w/img.width,doc.h/img.height);x.drawImage(img,(doc.w-img.width*k)/2,(doc.h-img.height*k)/2,img.width*k,img.height*k);x.restore();const d=x.getImageData(0,0,doc.w,doc.h).data;LA=new Uint8Array(doc.w*doc.h);for(let i=0;i<LA.length;i++)LA[i]=255-(d[i*4]*77+d[i*4+1]*151+d[i*4+2]*28>>8);x.clearRect(0,0,doc.w,doc.h)}
 function setPaper(c){doc.paper=c;paper.style.background=c;if(LA)inkLines()}
-async function fresh(o={}){await store();cancel();undo=[];redo=[];const port=!o.tpl&&!o.land&&innerHeight>innerWidth;doc={id:Date.now(),paper:'#ffffff',tpl:o.tpl||'',dirty:false,used:false};LA=null;setSize(port?1536:2048,port?2048:1536);
+async function fresh(o={}){await store();cancel();clearUndo();const port=!o.tpl&&!o.land&&innerHeight>innerWidth;doc={id:Date.now(),paper:'#ffffff',tpl:o.tpl||'',dirty:false,used:false};LA=null;setSize(port?1536:2048,port?2048:1536);
  if(o.tpl){const t=TPL.find(t=>t.id===o.tpl);readLines(await svgImg(tplSvg(t,2048,1536)))}
  setPaper(o.paper||'#ffffff');if(LA)inkLines();acts();SFX.page()}
 
@@ -206,7 +218,7 @@ function store(){if(!doc.dirty||!doc.used)return Promise.resolve();clearTimeout(
  const thumb=flat(520).toDataURL('image/jpeg',.82),needLines=d.tpl==='import'&&!d.lb;
  storing=(async()=>{const a=blobOf(paint),l=needLines?blobOf(lines):null;const pb=await(await a).arrayBuffer();if(l)d.lb=await(await l).arrayBuffer();const ok=await dbPut('pics',{id:d.id,ts:Date.now(),w:d.w,h:d.h,paper:d.paper,tpl:d.tpl,paint:pb,lb:d.lb||null,thumb});if(!ok&&d===doc)d.dirty=true;return ok})().catch(()=>{d.dirty=true;return false});return storing}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)store()});addEventListener('pagehide',()=>store());
-async function openPic(o){await store();cancel();undo=[];redo=[];doc={id:o.id,paper:o.paper,tpl:o.tpl,lb:o.lb,dirty:false,used:true};LA=null;setSize(o.w,o.h);pc.drawImage(await imgOf(new Blob([o.paint],{type:'image/png'})),0,0);
+async function openPic(o){await store();cancel();clearUndo();doc={id:o.id,paper:o.paper,tpl:o.tpl,lb:o.lb,dirty:false,used:true};LA=null;setSize(o.w,o.h);pc.drawImage(await imgOf(new Blob([o.paint],{type:'image/png'})),0,0);
  if(o.tpl==='import'&&o.lb){nc.drawImage(await imgOf(new Blob([o.lb],{type:'image/png'})),0,0);const d=nc.getImageData(0,0,o.w,o.h).data;LA=new Uint8Array(o.w*o.h);for(let i=0;i<LA.length;i++)LA[i]=d[i*4+3]}
  else if(o.tpl){const t=TPL.find(t=>t.id===o.tpl);if(t)readLines(await svgImg(tplSvg(t,2048,1536)))}
  setPaper(o.paper);if(LA)inkLines();acts();SFX.page();closeHome();closeSheet()}
@@ -304,7 +316,7 @@ async function bookSheet(){await store();if(storing)await storing;const a=await 
  s.onclick=e=>{const d=e.target.closest('[data-d]'),o=e.target.closest('[data-o]');if(d){const id=+d.dataset.d;ask(a.find(x=>x.id===id).thumb,async()=>{await dbDel('pics',id);if(doc.id===id){doc.used=doc.dirty=false;await fresh()}bookSheet()},bookSheet)}else if(o)openPic(a.find(x=>x.id==o.dataset.o))}}
 function confetti(){for(let i=0;i<40;i++){const d=document.createElement('div');d.className='conf';d.style.cssText=`left:${rnd(100)}%;background:${COL[Math.random()*22|0][0]};animation-delay:${rnd(.6)}s`;document.body.append(d);setTimeout(()=>d.remove(),3200)}}
 async function saveSheet(){doc.used=true;doc.dirty=true;store();const b=await blobOf(flat()),n=new Date(),nm=`Felix-${n.getFullYear()}-${n.getMonth()+1}-${n.getDate()}-${n.getHours()}${String(n.getMinutes()).padStart(2,'0')}.png`,u=URL.createObjectURL(b);let f=null;try{f=new File([b],nm,{type:'image/png'})}catch(e){}
- const s=sheet(tx('画得真棒！','Beautiful picture!'),`<div class="done"><img src="${u}" alt=""><p>${tx('已经放进画册了。要存到相册，点紫色按钮，再选“存储图像”。','It is in the album. To keep it in Photos, tap the purple button and choose Save Image.')}</p><div class="row"><button class="big" data-g>${IC.save}${tx('存成图片','Save as image')}</button><button class="big w" data-x>${IC.pen}${tx('接着画','Keep drawing')}</button></div></div>`);
+ const s=sheet(tx('画得真棒！','Beautiful picture!'),`<div class="done"><img src="${u}" alt=""><p>${tx('已经放进画册了。要存到相册，点紫色按钮，再选“保存图像”。','It is in the album. To keep it in Photos, tap the purple button and choose Save Image.')}</p><div class="row"><button class="big" data-g>${IC.save}${tx('存成图片','Save as image')}</button><button class="big w" data-x>${IC.pen}${tx('接着画','Keep drawing')}</button></div></div>`);
  SFX.win();confetti();say('哇，画得真棒！已经放进画册了。','Wow, beautiful! It’s in your album.');
  s.onclick=async e=>{if(!e.target.closest('[data-g]'))return;if(f&&navigator.canShare&&navigator.canShare({files:[f]})&&navigator.maxTouchPoints>0){try{await navigator.share({files:[f]});return}catch(x){if(x&&x.name==='AbortError')return}}const a=document.createElement('a');a.href=u;a.download=nm;document.body.append(a);a.click();a.remove()}}
 
@@ -323,6 +335,8 @@ function closeHome(){$('#home').hidden=true}
 
 /* ---------- start ---------- */
 drawTools();drawActs();setSize(...(innerHeight>innerWidth?[1536,2048]:[2048,1536]));doc.id=Date.now();setPaper('#ffffff');sync();goHome(true);
+/* make the paper grain ahead of time so the first stroke is not late */
+['crayon','pencil','water','chalk'].forEach((k,i)=>setTimeout(()=>tex(k),200+i*150));
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 window.DRAW={st,sync,get doc(){return doc},get LA(){return LA},TPL,flat,fresh,store,setPaper,undoN:()=>undo.length};
 })();
